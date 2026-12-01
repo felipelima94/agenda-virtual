@@ -23,7 +23,7 @@ button:disabled { opacity: .56; cursor: default; }
 .brand, .top-actions { display: flex; align-items: center; gap: 8px; }
 .brand { font-weight: 750; white-space: nowrap; }
 .brand img { border: 1px solid #7da89c; border-radius: 10px; }
-.top-actions { font-size: .875rem; text-align: right; color: #cff3d7; }
+.top-actions { flex-wrap: wrap; justify-content: end; font-size: .875rem; text-align: right; color: #cff3d7; }
 .top-actions a { color: white; }
 .install { min-height: 34px; padding: .25rem .6rem; color: var(--green); }
 .hero {
@@ -94,6 +94,6 @@ textarea { resize: vertical; }
 }
 @media (max-width: 385px) {
   .top-content { flex-wrap: wrap; padding-block: 8px; }
-  .top-actions { text-align: left; }
+  .top-actions { justify-content: start; text-align: left; }
   .actions button { padding-inline: .52rem; font-size: .9rem; }
 }

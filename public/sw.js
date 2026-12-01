@@ -1,4 +1,5 @@
-const shell = ['/', '/styles.css', '/app.js', '/store.js', '/agenda.webmanifest', '/icon-192.png', '/icon-512.png'];
+const shell = ['/', '/styles.css', '/app.js', '/store.js', '/csv.js', '/records.js',
+  '/agenda.webmanifest', '/icon-192.png', '/icon-512.png'];
 const cacheName = 'agenda-shell-__AGENDA_REVISION__';
 
 self.addEventListener('install', event => {

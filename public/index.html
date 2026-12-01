@@ -15,6 +15,7 @@
     <div class="top-content">
       <div class="brand"><img src="/icon-192.png" width="37" height="37" alt="">Agenda Virtual</div>
       <div class="top-actions">
+        <button id="open-backup" class="install" disabled>Backup CSV</button>
         <button id="install" class="install" hidden>Instalar</button>
         <span id="status" role="status">Abrindo agenda…</span>
         <a id="login" href="/signin-with-chatgpt?return_to=%2F" target="_top" hidden>Entrar</a>
@@ -83,6 +84,20 @@
       <button type="button" class="square" data-close aria-label="Fechar">×</button>
     </div>
     <div id="decision-content"></div>
+  </dialog>
+  <dialog id="backup" aria-labelledby="backup-title">
+    <div class="dialog-heading">
+      <h2 id="backup-title">Backup CSV</h2>
+      <button type="button" class="square" data-close aria-label="Fechar">×</button>
+    </div>
+    <p>Exporte os registros e o histórico disponíveis neste aparelho.</p>
+    <button id="export-csv" type="button" class="secondary">Exportar CSV</button>
+    <form id="import-csv">
+      <label>Arquivo de backup<input type="file" name="backup" accept=".csv,text/csv" required></label>
+      <p>A importação mescla o histórico com sua agenda. Versões já presentes são ignoradas.</p>
+      <button type="submit" class="primary">Importar CSV</button>
+    </form>
+    <p id="backup-status" role="status"></p>
   </dialog>
 </body>
 </html>

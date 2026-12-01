@@ -1,8 +1,11 @@
 import { api, change, groupHeads, read } from './store.js';
+import { exportCsv, mergeCsv, parseCsv } from './csv.js';
 
 const $ = id => document.getElementById(id);
 const editor = $('editor');
 const decision = $('decision');
+const backup = $('backup');
+const importForm = $('import-csv');
 const form = $('entry-form');
 const fields = form.elements;
 const locale = 'pt-BR';
@@ -153,6 +156,7 @@ function render() {
   $('weekday').textContent = weekday.format(date) + ' · ' + date.getFullYear();
   $('day-title').textContent = shortDay.format(date);
   $('add-note').disabled = $('add-event').disabled = !owner || !state;
+  $('open-backup').disabled = !owner || !state;
   const groups = groupHeads(state?.versions ?? {});
   const conflicts = $('conflicts');
   const entries = $('entries');
@@ -301,6 +305,7 @@ async function switchAccount(account) {
   if (owner !== account) {
     editor.close();
     decision.close();
+    backup.close();
   }
   owner = loadedOwner = account;
   state = next;
@@ -343,6 +348,7 @@ async function synchronize() {
       state = undefined;
       editor.close();
       decision.close();
+      backup.close();
       render();
       status('Verificando conta…');
       setTimeout(synchronize, 0);
@@ -365,6 +371,65 @@ $('next-month').onclick = () => moveMonth(1);
 $('mobile-date').onclick = () => toggleCalendar(!$('calendar').classList.contains('open'));
 $('add-note').onclick = () => openEditor('note');
 $('add-event').onclick = () => openEditor('event');
+$('open-backup').onclick = () => {
+  importForm.reset();
+  $('backup-status').textContent = '';
+  backup.showModal();
+};
+$('export-csv').onclick = async () => {
+  const account = owner;
+  try {
+    const data = await read(account);
+    if (!data || account !== owner) return;
+    const file = new Blob([exportCsv(data.versions)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(file);
+    const link = element('a');
+    link.href = url;
+    link.download = 'agenda-virtual-' + localDay() + '.csv';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    $('backup-status').textContent = 'Download solicitado.';
+  } catch {
+    $('backup-status').textContent = 'Não foi possível exportar a agenda.';
+  }
+};
+importForm.onsubmit = async event => {
+  event.preventDefault();
+  const account = owner;
+  const file = importForm.elements.backup.files[0];
+  const submit = importForm.querySelector('[type=submit]');
+  if (!account || !file || submit.disabled) return;
+  submit.disabled = true;
+  $('backup-status').textContent = 'Lendo o arquivo…';
+  try {
+    const versions = parseCsv(await file.text());
+    if (owner !== account) return;
+    let imported;
+    const merged = await change(account, data => {
+      if (owner !== account) throw new Error('A conta mudou durante a importação.');
+      imported = mergeCsv(data, versions);
+      return data;
+    });
+    if (owner !== account) return;
+    state = merged;
+    importForm.reset();
+    $('backup-status').textContent = imported
+      ? (imported === 1 ? '1 versão importada.' : imported + ' versões importadas.')
+      : 'A agenda já tem todas as versões deste arquivo.';
+    if (imported) {
+      channel?.postMessage(account);
+      status('Salvo no aparelho');
+      render();
+      void synchronize();
+    }
+  } catch (error) {
+    if (owner === account) $('backup-status').textContent = error.message || 'Não foi possível importar o CSV.';
+  } finally {
+    submit.disabled = false;
+  }
+};
 for (const close of document.querySelectorAll('[data-close]')) {
   close.onclick = () => close.closest('dialog').close();
 }
