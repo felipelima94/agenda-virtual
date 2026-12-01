@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#074c42">
+  <title>Agenda Virtual</title>
+  <link rel="manifest" href="/agenda.webmanifest">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-content">
+      <div class="brand"><img src="/icon-192.png" width="37" height="37" alt="">Agenda Virtual</div>
+      <div class="top-actions">
+        <button id="install" class="install" hidden>Instalar</button>
+        <span id="status" role="status">Abrindo agenda…</span>
+        <a id="login" href="/signin-with-chatgpt?return_to=%2F" target="_top" hidden>Entrar</a>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="day-title">
+      <div>
+        <p id="weekday"></p>
+        <h1 id="day-title"></h1>
+        <button id="mobile-date" aria-controls="calendar" aria-expanded="false">Escolher data</button>
+      </div>
+      <nav aria-label="Navegar pelos dias">
+        <button id="previous" class="square" aria-label="Dia anterior">‹</button>
+        <button id="today">Hoje</button>
+        <button id="next" class="square" aria-label="Dia seguinte">›</button>
+      </nav>
+    </section>
+    <div class="layout">
+      <aside id="calendar" aria-label="Calendário">
+        <div class="month">
+          <button id="previous-month" class="square" aria-label="Mês anterior">‹</button>
+          <strong id="month-label"></strong>
+          <button id="next-month" class="square" aria-label="Mês seguinte">›</button>
+        </div>
+        <div id="dates" class="dates"></div>
+        <div class="calendar-key"><i></i> Dia com registros</div>
+      </aside>
+      <section class="timeline" aria-labelledby="timeline-title">
+        <div class="toolbar">
+          <h2 id="timeline-title">Linha do tempo</h2>
+          <div class="actions">
+            <button id="add-note" class="primary" disabled><span aria-hidden="true">＋</span> Anotar o que fiz</button>
+            <button id="add-event" class="secondary" disabled><span aria-hidden="true">＋</span> Planejar evento</button>
+          </div>
+        </div>
+        <p id="problem" role="alert" hidden></p>
+        <section id="conflicts" aria-label="Conflitos de sincronização" hidden></section>
+        <div id="entries"></div>
+      </section>
+    </div>
+  </main>
+  <dialog id="editor">
+    <form id="entry-form">
+      <div class="dialog-heading">
+        <h2 id="editor-title"></h2>
+        <button type="button" class="square" data-close aria-label="Fechar">×</button>
+      </div>
+      <label id="title-field">Título<input name="title" maxlength="150" required></label>
+      <div class="fields">
+        <label>Data<input type="date" name="day" required></label>
+        <label id="start-field">Horário<input type="time" name="start" required></label>
+        <label id="end-field">Término <small>(opcional)</small><input type="time" name="end"></label>
+      </div>
+      <label id="notes-field">Anotação<textarea name="notes" maxlength="4000" rows="4"></textarea></label>
+      <div class="dialog-actions">
+        <button type="button" data-close>Cancelar</button>
+        <button class="primary" type="submit">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="decision">
+    <div class="dialog-heading">
+      <h2 id="decision-title"></h2>
+      <button type="button" class="square" data-close aria-label="Fechar">×</button>
+    </div>
+    <div id="decision-content"></div>
+  </dialog>
+</body>
+</html>
