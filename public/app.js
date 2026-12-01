@@ -16,6 +16,10 @@ const fields = form.elements;
 const vaultDialog = $('vault-dialog');
 const vaultForm = $('vault-form');
 const vaultFields = vaultForm.elements;
+const expandedPreviews = new Set();
+const previewObserver = new ResizeObserver(entries => {
+  for (const { target } of entries) updatePreview(target);
+});
 const locale = 'pt-BR';
 const format = options => new Intl.DateTimeFormat(locale, options);
 const dateLabel = format({ dateStyle: 'full' });
@@ -74,6 +78,7 @@ function status(message, login = false) {
 }
 
 function choose(day) {
+  if (day !== selected) expandedPreviews.clear();
   selected = day;
   month = day.slice(0, 7);
   render();
@@ -131,7 +136,7 @@ function calendar(records) {
   if (focused) dates.querySelector('[data-day="' + focused + '"]')?.focus();
 }
 
-function describe(node, record) {
+function describe(node, record, item) {
   node.append(element('h3', record.title));
   if (record.type === 'event') {
     const prefix = record.actual ? 'Planejado para ' : '';
@@ -140,10 +145,42 @@ function describe(node, record) {
       node.append(element('span', prefix + shortDay.format(asDate(record.day)) + ', ' + record.start + end, 'detail'));
     }
   }
-  if (record.notes) node.append(element('p', record.notes));
+  if (!record.notes && !record.actual?.notes) return;
+  const text = item ? element('div', '', 'entry-text-content') : node;
+  if (record.notes) text.append(element('p', record.notes));
   if (record.actual?.notes) {
-    node.append(element('span', 'Como foi', 'detail'), element('p', record.actual.notes));
+    const label = element('span', 'Como foi', 'detail');
+    (item && !record.notes ? node : text).append(label);
+    text.append(element('p', record.actual.notes));
   }
+  if (item) addPreview(node, text, item);
+}
+
+function addPreview(node, text, item) {
+  const preview = element('div', '', 'entry-text');
+  preview.id = entryId(item) + '-texto';
+  preview.classList.toggle('expanded', expandedPreviews.has(item));
+  preview.append(text);
+  const toggle = button('Ver mais', () => {
+    if (expandedPreviews.has(item)) expandedPreviews.delete(item);
+    else expandedPreviews.add(item);
+    preview.classList.toggle('expanded', expandedPreviews.has(item));
+    updatePreview(text);
+  }, 'entry-text-toggle');
+  toggle.id = preview.id + '-alternar';
+  toggle.setAttribute('aria-controls', preview.id);
+  toggle.hidden = true;
+  node.append(preview, toggle);
+}
+
+function updatePreview(text) {
+  const preview = text.parentElement;
+  const toggle = preview.nextElementSibling;
+  const lineHeight = Number.parseFloat(getComputedStyle(text).lineHeight);
+  toggle.hidden = text.getBoundingClientRect().height <= 3 * lineHeight + 0.5;
+  const expanded = preview.classList.contains('expanded');
+  toggle.textContent = expanded ? 'Ver menos' : 'Ver mais';
+  toggle.setAttribute('aria-expanded', String(expanded));
 }
 
 const noteOrder = (a, b) => b.record.day.localeCompare(a.record.day) ||
@@ -175,7 +212,7 @@ function card(version) {
   time.dateTime = effective(record).day + 'T' + effective(record).start;
   const content = element('div', '', 'card ' + (record.actual ? 'done' : record.type));
   content.append(element('span', displayType(record), 'badge'));
-  describe(content, record);
+  describe(content, record, version.item);
   const links = linkedNotes(version.item);
   if (links.length) {
     const section = element('section', '', 'linked-notes');
@@ -233,6 +270,7 @@ function render() {
   const daily = records.filter(version => effective(version.record).day === selected)
     .sort((a, b) => effective(a.record).start.localeCompare(effective(b.record).start) ||
       a.record.title.localeCompare(b.record.title, locale) || a.item.localeCompare(b.item));
+  previewObserver.disconnect();
   if (!daily.length) {
     const empty = element('div', '', 'empty');
     empty.append(element('strong', 'Dia sem registros'),
@@ -240,8 +278,12 @@ function render() {
     entries.replaceChildren(empty);
     return;
   }
-  const focused = document.activeElement?.matches('article.entry') ? document.activeElement.id : '';
+  const focused = document.activeElement?.matches('article.entry, .entry-text-toggle') ? document.activeElement.id : '';
   entries.replaceChildren(...daily.map(card));
+  for (const text of entries.querySelectorAll('.entry-text-content')) {
+    updatePreview(text);
+    previewObserver.observe(text);
+  }
   if (focused) $(focused)?.focus({ preventScroll: true });
 }
 
@@ -455,6 +497,7 @@ function openConflict(group) {
 const now = () => Math.floor(Date.now() / 1000);
 
 function lockAgenda() {
+  expandedPreviews.clear();
   forgetMemory(access?.key);
   access = owner = state = edit = undefined;
   editor.close();

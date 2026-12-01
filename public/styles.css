@@ -65,6 +65,14 @@ h2 { margin: 0; font-size: 1.3rem; letter-spacing: -.025em; }
 .card.done { border-left-color: #367850; }
 .card h3 { margin: .5rem 0 .2rem; font-size: 1.07rem; }
 .card p, .option p { margin: .4rem 0; white-space: pre-wrap; }
+.entry-text { margin-block: .4rem; line-height: 1.4em; }
+.entry-text:not(.expanded) { max-block-size: 4.2em; overflow: hidden; }
+.entry-text p { margin: 0; }
+.entry-text .detail { line-height: inherit; }
+.entry-text-toggle {
+  min-height: 28px; padding: 0 .25rem; border: 0; background: transparent;
+  color: var(--green); font-size: .875rem; text-decoration: underline; text-underline-offset: .15em;
+}
 .badge { border-radius: 99px; background: #e4f0ed; color: #174d43; padding: .22rem .55rem; display: inline-block; font-size: .875rem; font-weight: 650; }
 .event .badge { background: #fbf0d3; color: #694b12; }
 .done .badge { background: #e0efd9; color: #245538; }
