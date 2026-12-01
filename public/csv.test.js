@@ -48,3 +48,20 @@ test('rejects malformed backups and refuses to partially merge a conflicting rev
   assert.throws(() => mergeCsv(data, [planned, rejected]), /identificador/);
   assert.deepEqual(data, { versions: { [completed]: done }, pending: [], cursor: 0 });
 });
+
+test('round-trips linked notes and accepts backups from before the link column', () => {
+  const note = { id: root, item: root, parents: [], record: {
+    type: 'note', day: '2026-11-26', start: '08:10', title: 'Nota anterior', notes: '',
+  } };
+  const linked = { id: completed, item: completed, parents: [], record: {
+    ...note.record, day: '2026-11-28', title: 'Nota associada', links: [root],
+  } };
+  const backup = exportCsv([note, linked]);
+  assert.deepEqual(parseCsv(backup), [note, linked]);
+  const legacy = exportCsv([note]).replace(',"vinculos"\r\n', '\r\n').replace(/,""\r\n$/, '\r\n');
+  assert.deepEqual(parseCsv(legacy), [note]);
+  assert.throws(() => parseCsv(exportCsv([{ ...linked, record: { ...linked.record, links: [completed] } }])), /inválidos/);
+  const data = { versions: { [root]: note }, pending: [], cursor: 2 };
+  assert.equal(mergeCsv(data, parseCsv(backup)), 1);
+  assert.deepEqual(data.versions[completed].record.links, [root]);
+});

@@ -4,6 +4,7 @@ const columns = [
   'versao', 'registro', 'versoes_anteriores', 'tipo', 'data', 'inicio', 'fim',
   'titulo', 'anotacao', 'data_real', 'inicio_real', 'anotacao_real',
 ];
+const columnsWithLinks = [...columns, 'vinculos'];
 const separator = ',';
 const formula = /^(?:\s*[=+@-]|[\t\r\n])/u;
 
@@ -17,13 +18,13 @@ function cells({ id, item, parents, record }) {
     id, item, parents.join(' '), record?.type ?? 'deleted', record?.day ?? '',
     record?.start ?? '', record?.end ?? '', protect(record?.title ?? ''),
     protect(record?.notes ?? ''), record?.actual?.day ?? '', record?.actual?.start ?? '',
-    protect(record?.actual?.notes ?? ''),
+    protect(record?.actual?.notes ?? ''), (record?.links ?? []).join(' '),
   ];
 }
 
 export function exportCsv(versions) {
   const quote = value => '"' + value.replaceAll('"', '""') + '"';
-  return '\uFEFF' + [columns, ...Object.values(versions).map(cells)]
+  return '\uFEFF' + [columnsWithLinks, ...Object.values(versions).map(cells)]
     .map(row => row.map(quote).join(separator)).join('\r\n') + '\r\n';
 }
 
@@ -67,10 +68,11 @@ function readRows(text) {
   return rows;
 }
 
-function decode(row, index) {
-  const [id, item, previous, type, day, start, end, title, notes, actualDay, actualStart, actualNotes] = row;
+function decode(row, index, width) {
+  const [id, item, previous, type, day, start, end, title, notes, actualDay, actualStart, actualNotes,
+    links = ''] = row;
   const fail = () => { throw new Error('Dados inválidos na linha ' + index + ' do CSV.'); };
-  if (row.length !== columns.length) fail();
+  if (row.length !== width) fail();
   const parents = previous ? previous.split(' ') : [];
   const hasActual = Boolean(actualDay || actualStart || actualNotes);
   let record = null;
@@ -84,6 +86,7 @@ function decode(row, index) {
     } else if (end || hasActual) {
       fail();
     }
+    if (links) record.links = links.split(' ');
   }
   const version = { id, item, parents, record };
   if (!validVersion(version) || new Set(parents).size !== parents.length) fail();
@@ -92,7 +95,8 @@ function decode(row, index) {
 
 export function parseCsv(text) {
   const [header, ...rows] = readRows(text.replace(/^\uFEFF/, ''));
-  if (!header || header.length !== columns.length || !columns.every((name, index) => header[index] === name)) {
+  if (!header || ![columns, columnsWithLinks].some(names => names.length === header.length &&
+      names.every((name, index) => header[index] === name))) {
     throw new Error('O cabeçalho é diferente do formato exportado pela Agenda Virtual.');
   }
   const versions = new Map();
@@ -100,7 +104,7 @@ export function parseCsv(text) {
   const remaining = new Map();
   const ordered = [];
   rows.forEach((row, index) => {
-    const version = decode(row, index + 2);
+    const version = decode(row, index + 2, header.length);
     if (versions.has(version.id)) throw new Error('O CSV contém uma versão repetida.');
     versions.set(version.id, version);
     remaining.set(version.id, version.parents.length);

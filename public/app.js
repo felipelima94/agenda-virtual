@@ -1,5 +1,6 @@
 import { api, change, groupHeads, read } from './store.js';
 import { exportCsv, mergeCsv, parseCsv } from './csv.js';
+import { indexNoteLinks, maxNoteLinks } from './records.js';
 
 const $ = id => document.getElementById(id);
 const editor = $('editor');
@@ -11,6 +12,7 @@ const fields = form.elements;
 const locale = 'pt-BR';
 const format = options => new Intl.DateTimeFormat(locale, options);
 const dateLabel = format({ dateStyle: 'full' });
+const numericDay = format({ dateStyle: 'short' });
 const monthLabel = format({ month: 'long', year: 'numeric' });
 const shortDay = format({ day: 'numeric', month: 'long' });
 const weekday = format({ weekday: 'long' });
@@ -29,6 +31,7 @@ let month = selected.slice(0, 7);
 let owner;
 let loadedOwner;
 let state;
+let noteIndex = indexNoteLinks([]);
 let syncing = false;
 let edit;
 let installPrompt;
@@ -131,14 +134,53 @@ function describe(node, record) {
   }
 }
 
+const noteOrder = (a, b) => b.record.day.localeCompare(a.record.day) ||
+  b.record.start.localeCompare(a.record.start) || a.record.title.localeCompare(b.record.title, locale);
+const noteWhen = record => numericDay.format(asDate(record.day)) + ' · ' + record.start;
+const noteLabel = record => record.title + ' · ' + noteWhen(record);
+const searchText = value => value.normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase(locale);
+const entryId = item => 'registro-' + item;
+
+function openLinkedNote(item) {
+  const version = noteIndex.notes.get(item);
+  if (!version) return;
+  choose(version.record.day);
+  const entry = $(entryId(item));
+  entry?.focus({ preventScroll: true });
+  entry?.scrollIntoView({ block: 'center' });
+}
+
+function linkedNotes(item) {
+  return [...(noteIndex.related.get(item) ?? [])].map(id => noteIndex.notes.get(id)).sort(noteOrder);
+}
+
 function card(version) {
   const { record } = version;
   const entry = element('article', '', 'entry');
+  entry.id = entryId(version.item);
+  entry.tabIndex = -1;
   const time = element('time', effective(record).start);
   time.dateTime = effective(record).day + 'T' + effective(record).start;
   const content = element('div', '', 'card ' + (record.actual ? 'done' : record.type));
   content.append(element('span', displayType(record), 'badge'));
   describe(content, record);
+  const links = linkedNotes(version.item);
+  if (links.length) {
+    const section = element('section', '', 'linked-notes');
+    const title = element('h4', 'Anotações vinculadas');
+    title.id = entry.id + '-vinculos';
+    section.setAttribute('aria-labelledby', title.id);
+    const list = element('ul', '', 'note-links');
+    for (const { item, record: linked } of links) {
+      const row = element('li');
+      const link = button(linked.title, () => openLinkedNote(item));
+      link.append(element('span', noteWhen(linked), 'detail'));
+      row.append(link);
+      list.append(row);
+    }
+    section.append(title, list);
+    content.append(section);
+  }
   const actions = element('div', '', 'card-actions');
   if (record.type === 'event') {
     actions.append(button(record.actual ? 'Editar realização' : 'Marcar como realizado',
@@ -172,6 +214,8 @@ function render() {
   }
   conflicts.hidden = !conflictButtons.length;
   conflicts.replaceChildren(element('strong', 'Alterações em conflito'), ...conflictButtons);
+  noteIndex = indexNoteLinks(records);
+  if (editor.open && edit?.mode === 'note') renderNotePicker();
   calendar(records);
   const daily = records.filter(version => effective(version.record).day === selected)
     .sort((a, b) => effective(a.record).start.localeCompare(effective(b.record).start) ||
@@ -183,12 +227,67 @@ function render() {
     entries.replaceChildren(empty);
     return;
   }
+  const focused = document.activeElement?.matches('article.entry') ? document.activeElement.id : '';
   entries.replaceChildren(...daily.map(card));
+  if (focused) $(focused)?.focus({ preventScroll: true });
+}
+
+function toggleNotePicker(open) {
+  $('note-picker').hidden = !open;
+  $('toggle-note-picker').setAttribute('aria-expanded', String(open));
+  if (open) {
+    renderNotePicker();
+    $('note-search').focus();
+  }
+}
+
+function renderNotePicker() {
+  const selectedLinks = $('selected-note-links');
+  const selectedRows = [];
+  for (const id of edit.links) {
+    const version = noteIndex.notes.get(id);
+    if (!version) continue;
+    const label = noteLabel(version.record);
+    const row = element('li');
+    const remove = button('Remover', () => {
+      edit.links.delete(id);
+      renderNotePicker();
+      $('toggle-note-picker').focus();
+    });
+    remove.setAttribute('aria-label', 'Remover vínculo com ' + label);
+    row.append(element('span', label), remove);
+    selectedRows.push(row);
+  }
+  selectedLinks.hidden = !selectedRows.length;
+  selectedLinks.replaceChildren(...selectedRows);
+
+  if ($('note-picker').hidden) return;
+  const term = searchText($('note-search').value.trim());
+  const linkedFromOtherNotes = new Set(linkedNotes(edit.version?.item)
+    .filter(({ record }) => record.links?.includes(edit.version?.item)).map(({ item }) => item));
+  const matches = [...noteIndex.notes.values()].filter(({ item, record }) =>
+    item !== edit.version?.item && !edit.links.has(item) && !linkedFromOtherNotes.has(item) &&
+    searchText([record.title, record.notes, record.day, noteWhen(record),
+      dateLabel.format(asDate(record.day))].join(' ')).includes(term)).sort(noteOrder);
+  const full = edit.links.size >= maxNoteLinks;
+  $('note-picker-status').textContent = full ? 'Limite de ' + maxNoteLinks + ' vínculos atingido.' :
+    matches.length ? '' : 'Nenhuma anotação disponível para vincular.';
+  $('note-results').replaceChildren(...(full ? [] : matches.map(({ item, record }) => {
+    const row = element('li');
+    const add = button(record.title, () => {
+      edit.links.add(item);
+      renderNotePicker();
+      $('note-search').focus();
+    });
+    add.append(element('span', noteWhen(record), 'detail'));
+    row.append(add);
+    return row;
+  })));
 }
 
 function openEditor(mode, version) {
-  edit = { mode, version, owner };
   const record = version?.record;
+  edit = { mode, version, owner, links: new Set(record?.links ?? []) };
   const complete = mode === 'complete';
   const values = complete ? record.actual : record;
   $('editor-title').textContent = complete ? (record.actual ? 'Editar realização' : 'Marcar como realizado') :
@@ -203,15 +302,40 @@ function openEditor(mode, version) {
   fields.end.setCustomValidity('');
   fields.title.setCustomValidity('');
   fields.notes.value = values?.notes ?? '';
+  $('note-links-field').hidden = mode !== 'note';
+  toggleNotePicker(false);
+  $('note-search').value = '';
+  if (mode === 'note') renderNotePicker();
   editor.showModal();
 }
 
 async function save(account, item, parents, record) {
   if (!account || account !== owner) throw new Error('account');
-  const id = crypto.randomUUID();
   state = await change(account, data => {
-    data.versions[id] = { id, item: item ?? id, parents, record };
-    data.pending.push(id);
+    const append = (target, previous, value) => {
+      const id = crypto.randomUUID();
+      data.versions[id] = { id, item: target ?? id, parents: previous, record: value };
+      data.pending.push(id);
+    };
+    const previousLinks = data.versions[parents[0]]?.record?.links ?? [];
+    if (record?.type === 'note' && parents.length === 1 && previousLinks.length) {
+      const removed = previousLinks.filter(target => !record.links?.includes(target));
+      if (removed.length) {
+        const groups = groupHeads(data.versions);
+        // Two offline clients can independently link the same pair in opposite directions.
+        if (groups.get(item)?.length === 1 && groups.get(item)[0].id === parents[0]) {
+          for (const target of removed) {
+            const group = groups.get(target);
+            const reverse = group?.[0];
+            if (group?.length !== 1 || !reverse.record?.links?.includes(item)) continue;
+            append(target, [reverse.id], {
+              ...reverse.record, links: reverse.record.links.filter(id => id !== item),
+            });
+          }
+        }
+      }
+    }
+    append(item, parents, record);
     return data;
   });
   channel?.postMessage(account);
@@ -227,7 +351,7 @@ for (const input of [fields.start, fields.end]) {
 }
 form.addEventListener('submit', async event => {
   event.preventDefault();
-  const { mode, version, owner: account } = edit;
+  const { mode, version, owner: account, links } = edit;
   const title = fields.title.value.trim();
   const day = fields.day.value;
   const start = fields.start.value;
@@ -245,7 +369,7 @@ form.addEventListener('submit', async event => {
   }
   const record = mode === 'complete' ? { ...version.record, actual: { day, start, notes } } :
     mode === 'event' ? { type: 'event', title, day, start, end, notes, actual: version?.record.actual ?? null } :
-    { type: 'note', title, day, start, notes };
+    { type: 'note', title, day, start, notes, ...(links.size ? { links: [...links] } : {}) };
   const submit = form.querySelector('[type=submit]');
   submit.disabled = true;
   try {
@@ -288,6 +412,20 @@ function openConflict(group) {
       option.append(element('span', displayType(record) + ' · ' +
         shortDay.format(asDate(value.day)) + ', ' + value.start, 'detail'));
       describe(option, record);
+      if (record.type === 'note' && group.some(candidate => candidate.record?.links?.length)) {
+        const labels = (record.links ?? []).map(id => noteIndex.notes.get(id))
+          .filter(Boolean).sort(noteOrder).map(({ record: linked }) => noteLabel(linked));
+        if (labels.length) {
+          const list = element('ul');
+          for (const label of labels) list.append(element('li', label));
+          option.append(element('strong', 'Anotações vinculadas'), list);
+        }
+        if ((record.links?.length ?? 0) > labels.length) {
+          option.append(element('p', 'Vínculos com anotações indisponíveis: ' + (record.links.length - labels.length)));
+        } else if (!labels.length) {
+          option.append(element('p', 'Sem anotações vinculadas'));
+        }
+      }
     } else {
       option.append(element('p', 'Registro excluído'));
     }
@@ -371,6 +509,11 @@ $('next-month').onclick = () => moveMonth(1);
 $('mobile-date').onclick = () => toggleCalendar(!$('calendar').classList.contains('open'));
 $('add-note').onclick = () => openEditor('note');
 $('add-event').onclick = () => openEditor('event');
+$('toggle-note-picker').onclick = () => toggleNotePicker($('note-picker').hidden);
+$('note-search').oninput = renderNotePicker;
+$('note-search').onkeydown = event => {
+  if (event.key === 'Enter') event.preventDefault();
+};
 $('open-backup').onclick = () => {
   importForm.reset();
   $('backup-status').textContent = '';

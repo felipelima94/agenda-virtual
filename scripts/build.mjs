@@ -21,7 +21,7 @@ const [entry, api, records] = await Promise.all([
   readFile('worker/index.js', 'utf8'), readFile('worker/api.js', 'utf8'), readFile('public/records.js', 'utf8'),
 ]);
 const source = 'const assets = ' + JSON.stringify(assets) + ';\n' +
-  records.replace('export function validVersion', 'function validVersion') + '\n' +
+  records.replace(/^export /gm, '') + '\n' +
   api.replace(/^import .*\n/gm, '').replace('export async function sync', 'async function sync') + '\n' +
   entry.replace(/^import .*\n/gm, '');
 await mkdir('dist/server', { recursive: true });

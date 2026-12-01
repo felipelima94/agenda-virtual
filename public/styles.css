@@ -71,6 +71,15 @@ h2 { margin: 0; font-size: 1.3rem; letter-spacing: -.025em; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .card-actions button { font-size: .875rem; }
 .detail { display: block; font-size: .875rem; color: #4c6458; }
+.linked-notes { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+.linked-notes h4 { font-size: .875rem; margin: 0; }
+.note-links { list-style: none; display: grid; gap: 6px; padding: 0; margin: .5rem 0; }
+.note-links button { width: 100%; text-align: start; overflow-wrap: anywhere; }
+.note-links .detail { margin-top: .2rem; }
+.note-results { max-height: 13rem; overflow-y: auto; padding: 3px; }
+#selected-note-links li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+#selected-note-links li span { flex: 1 1 145px; overflow-wrap: anywhere; }
+#selected-note-links button { width: auto; }
 #conflicts, #problem { background: #fff1d8; border-radius: 10px; padding: 12px; margin: 0 0 12px; }
 #conflicts button { margin: 6px 6px 0 0; }
 dialog { border: 1px solid var(--line); border-radius: 16px; color: inherit; padding: 20px; width: min(540px, calc(100% - 24px)); }

@@ -59,7 +59,7 @@
       </section>
     </div>
   </main>
-  <dialog id="editor">
+  <dialog id="editor" aria-labelledby="editor-title">
     <form id="entry-form">
       <div class="dialog-heading">
         <h2 id="editor-title"></h2>
@@ -72,6 +72,16 @@
         <label id="end-field">Término <small>(opcional)</small><input type="time" name="end"></label>
       </div>
       <label id="notes-field">Anotação<textarea name="notes" maxlength="4000" rows="4"></textarea></label>
+      <div id="note-links-field" hidden>
+        <ul id="selected-note-links" class="note-links" aria-label="Vínculos desta anotação" hidden></ul>
+        <button id="toggle-note-picker" type="button" class="secondary" aria-controls="note-picker"
+          aria-expanded="false">Vincular anotação</button>
+        <div id="note-picker" hidden>
+          <label>Buscar por título, texto ou data<input id="note-search" type="search" autocomplete="off"></label>
+          <ul id="note-results" class="note-links note-results" aria-label="Anotações encontradas"></ul>
+          <p id="note-picker-status" class="detail" role="status"></p>
+        </div>
+      </div>
       <div class="dialog-actions">
         <button type="button" data-close>Cancelar</button>
         <button class="primary" type="submit">Salvar</button>
