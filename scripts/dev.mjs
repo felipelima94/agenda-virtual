@@ -5,8 +5,20 @@ import { readFile } from 'node:fs/promises';
 const { default: worker } = await import('../dist/server/index.js');
 
 const sqlite = new DatabaseSync(process.env.AGENDA_DEV_DB ?? ':memory:');
-if (!sqlite.prepare("SELECT name FROM sqlite_master WHERE name='agenda_versions'").get()) {
-  sqlite.exec(await readFile('drizzle/0000_agenda.sql', 'utf8'));
+const hasTable = table => Boolean(sqlite.prepare(
+  'SELECT name FROM sqlite_master WHERE name = ?'
+).get(table));
+for (const [table, migration] of [['agenda_versions', '0000_agenda'], ['agenda_vaults', '0001_vault']]) {
+  if (hasTable(table)) continue;
+  const schema = await readFile('drizzle/' + migration + '.sql', 'utf8');
+  sqlite.exec('BEGIN');
+  try {
+    sqlite.exec(schema);
+    sqlite.exec('COMMIT');
+  } catch (error) {
+    sqlite.exec('ROLLBACK');
+    throw error;
+  }
 }
 const DB = {
   prepare(sql) {

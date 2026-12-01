@@ -5,7 +5,7 @@ const types = {
   html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8',
   css: 'text/css; charset=utf-8', webmanifest: 'application/manifest+json', png: 'image/png',
 };
-const names = ['index.html', 'styles.css', 'app.js', 'store.js', 'csv.js', 'records.js',
+const names = ['index.html', 'styles.css', 'app.js', 'store.js', 'csv.js', 'records.js', 'crypto.js',
   'sw.js', 'agenda.webmanifest', 'icon-192.png', 'icon-512.png'];
 const files = await Promise.all(names.map(name => readFile('public/' + name)));
 const hash = createHash('sha256');

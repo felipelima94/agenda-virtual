@@ -106,3 +106,8 @@ textarea { resize: vertical; }
   .top-actions { justify-content: start; text-align: left; }
   .actions button { padding-inline: .52rem; font-size: .9rem; }
 }
+dialog label.check { display: flex; align-items: baseline; gap: .55rem; font-weight: normal; }
+.check input { width: auto; }
+#vault-code { display: block; border: 1px solid var(--line); border-radius: 8px; padding: .8rem;
+  font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+#vault-message { color: #814316; }

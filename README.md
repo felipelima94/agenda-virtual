@@ -2,10 +2,14 @@
 
 Agenda em português para registrar atividades e planejar eventos no PC e no Android. A versão hospedada exige a conta ChatGPT autorizada. [Abrir Agenda Virtual](https://agenda-virtual-felipe.tangrackle3.chatgpt.site)
 
+## Criptografia e recuperação
+
+A agenda pede uma senha própria depois do login com o ChatGPT. O [guia de criptografia](docs/criptografia.md) mostra a configuração, o desbloqueio em um aparelho novo, a recuperação e a exportação de backup.
+
 ## Backup CSV
 
 1. Abra **Backup CSV**. Para incluir as mudanças de outros aparelhos, aguarde a indicação **Sincronizado**.
-2. Use **Exportar CSV** para baixar o histórico disponível no aparelho, incluindo anotações, eventos, conflitos, exclusões e alterações ainda pendentes.
+2. Confirme que o CSV pode ser lido fora da agenda e use **Exportar CSV** para baixar o histórico disponível no aparelho, incluindo anotações, eventos, conflitos, exclusões e alterações ainda pendentes.
 3. Para restaurar, selecione o arquivo em **Arquivo de backup** e clique em **Importar CSV**. A importação valida o arquivo inteiro, preserva as mudanças que já estão na agenda e ignora versões idênticas. O histórico importado fica disponível no aparelho e entra na fila de sincronização da conta aberta.
 
 O backup usa UTF-8, vírgulas como separador e uma linha por versão do registro. Guarde o CSV exportado sem alterações para preservar identificadores e referências entre versões. O arquivo contém o texto das anotações e dos eventos.
@@ -47,3 +51,10 @@ Abra `http://localhost:4173`. O servidor local simula uma conta e usa SQLite em 
 
 4. O helper faz commit e push para o repositório do Sites e gera o pacote. Passe `project_id`, `commit_sha` e `archive` retornados para `save_version_and_deploy_private`, mantendo o acesso restrito ao proprietário.
 5. Aguarde o status `succeeded` do deploy e abra a URL publicada. Confirme que a agenda sincroniza e que exportar e reimportar o mesmo CSV mantém o número de registros. Se o deploy falhar, consulte o status e os logs do Worker do Site. Para retomar após uma falha com versão já salva, use o `version_id` retornado com `deploy_private_site_version`.
+
+
+### Verificar uma publicação com criptografia
+
+- Publique o Worker e a migração aditiva `0001_vault` no mesmo pacote. O D1 registra a configuração por conta, os dispositivos e o estado de proteção de cada revisão. A conversão do conteúdo ocorre no primeiro desbloqueio da conta.
+- Em ambiente de teste, use um banco local legado com registros fictícios, interrompa a conversão, reabra e confirme o mesmo histórico. Teste um segundo perfil de navegador e confira que a senha é solicitada. Verifique que o ambiente retoma a sincronização após uma alteração offline.
+- Nos diagnósticos, inspecione contagens e indicadores de migração. Evite registrar corpos das requisições e respostas. Para corrigir uma falha após a ativação, publique uma versão compatível com o formato criptografado. Uma versão anterior à criptografia não consegue ler as revisões convertidas.

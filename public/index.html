@@ -15,6 +15,7 @@
     <div class="top-content">
       <div class="brand"><img src="/icon-192.png" width="37" height="37" alt="">Agenda Virtual</div>
       <div class="top-actions">
+        <button id="forget-device" class="install" hidden>Esquecer este dispositivo</button>
         <button id="open-backup" class="install" disabled>Backup CSV</button>
         <button id="install" class="install" hidden>Instalar</button>
         <span id="status" role="status">Abrindo agenda…</span>
@@ -101,13 +102,33 @@
       <button type="button" class="square" data-close aria-label="Fechar">×</button>
     </div>
     <p>Exporte os registros e o histórico disponíveis neste aparelho.</p>
-    <button id="export-csv" type="button" class="secondary">Exportar CSV</button>
+    <label class="check"><input id="csv-confirm" type="checkbox"> Entendo que o arquivo CSV pode ser lido fora da agenda.</label>
+    <button id="export-csv" type="button" class="secondary" disabled>Exportar CSV</button>
     <form id="import-csv">
       <label>Arquivo de backup<input type="file" name="backup" accept=".csv,text/csv" required></label>
       <p>A importação mescla o histórico com sua agenda. Versões já presentes são ignoradas.</p>
       <button type="submit" class="primary">Importar CSV</button>
     </form>
     <p id="backup-status" role="status"></p>
+  </dialog>
+  <dialog id="vault-dialog" aria-labelledby="vault-title">
+    <form id="vault-form">
+      <h2 id="vault-title"></h2>
+      <p id="vault-description"></p>
+      <label>Senha da agenda<input name="password" type="password" maxlength="1024"></label>
+      <label>Confirmar senha<input name="confirmation" type="password" maxlength="1024" autocomplete="new-password"></label>
+      <label>Chave de recuperação<input name="recovery" type="password" autocomplete="off" maxlength="64"></label>
+      <div id="vault-code-field" hidden>
+        <p>Guarde esta chave em um lugar seguro fora da agenda. Ela permite recuperar seus dados.</p>
+        <output id="vault-code"></output>
+      </div>
+      <label class="check"><input name="saved" type="checkbox"> Guardei a chave de recuperação.</label>
+      <p id="vault-message" role="status"></p>
+      <div class="dialog-actions">
+        <button id="vault-alternate" type="button">Esqueci a senha</button>
+        <button id="vault-submit" type="submit" class="primary">Desbloquear</button>
+      </div>
+    </form>
   </dialog>
 </body>
 </html>

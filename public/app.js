@@ -1,4 +1,8 @@
-import { api, change, groupHeads, read } from './store.js';
+import {
+  api, changeAgenda, forgetMemory, getDevice, getLastOwner, groupHeads,
+  migrateLocal, readAgenda, readSealed, rememberOwner, setDevice,
+} from './store.js';
+import { createVault, decryptVersion, encryptVersion, unlockVault } from './crypto.js';
 import { exportCsv, mergeCsv, parseCsv } from './csv.js';
 import { indexNoteLinks, maxNoteLinks } from './records.js';
 
@@ -9,6 +13,9 @@ const backup = $('backup');
 const importForm = $('import-csv');
 const form = $('entry-form');
 const fields = form.elements;
+const vaultDialog = $('vault-dialog');
+const vaultForm = $('vault-form');
+const vaultFields = vaultForm.elements;
 const locale = 'pt-BR';
 const format = options => new Intl.DateTimeFormat(locale, options);
 const dateLabel = format({ dateStyle: 'full' });
@@ -33,6 +40,11 @@ let loadedOwner;
 let state;
 let noteIndex = indexNoteLinks([]);
 let syncing = false;
+let vaultBusy = false;
+let vaultMode;
+let vaultInfo;
+let candidate;
+let access;
 let edit;
 let installPrompt;
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('agenda-virtual') : null;
@@ -199,7 +211,8 @@ function render() {
   $('day-title').textContent = shortDay.format(date);
   $('add-note').disabled = $('add-event').disabled = !owner || !state;
   $('open-backup').disabled = !owner || !state;
-  const groups = groupHeads(state?.versions ?? {});
+  $('forget-device').hidden = !owner;
+  const groups = groupHeads(owner ? state?.versions ?? {} : {});
   const conflicts = $('conflicts');
   const entries = $('entries');
   const records = [];
@@ -311,7 +324,7 @@ function openEditor(mode, version) {
 
 async function save(account, item, parents, record) {
   if (!account || account !== owner) throw new Error('account');
-  state = await change(account, data => {
+  const next = await changeAgenda(account, access.key, data => {
     const append = (target, previous, value) => {
       const id = crypto.randomUUID();
       data.versions[id] = { id, item: target ?? id, parents: previous, record: value };
@@ -338,6 +351,8 @@ async function save(account, item, parents, record) {
     append(item, parents, record);
     return data;
   });
+  if (account !== owner) return;
+  state = next;
   channel?.postMessage(account);
   showProblem('');
   status('Salvo no aparelho');
@@ -437,43 +452,223 @@ function openConflict(group) {
   decision.showModal();
 }
 
-async function switchAccount(account) {
-  const next = await change(account, data => data);
-  await change('last-owner', () => account);
-  if (owner !== account) {
-    editor.close();
-    decision.close();
-    backup.close();
+const now = () => Math.floor(Date.now() / 1000);
+
+function lockAgenda() {
+  forgetMemory(access?.key);
+  access = owner = state = edit = undefined;
+  editor.close();
+  decision.close();
+  backup.close();
+  form.reset();
+  $('decision-content').replaceChildren();
+  $('selected-note-links').replaceChildren();
+  $('note-results').replaceChildren();
+  $('note-search').value = '';
+  importForm.reset();
+  render();
+}
+
+function showVault(info, mode = info.configured ? 'unlock' : 'setup') {
+  vaultInfo = info;
+  vaultMode = mode;
+  candidate = undefined;
+  vaultForm.reset();
+  $('vault-message').textContent = '';
+  $('vault-code').textContent = '';
+  $('vault-title').textContent = {
+    setup: 'Proteja sua agenda', unlock: 'Desbloquear agenda', recover: 'Recuperar acesso',
+  }[mode];
+  $('vault-description').textContent = {
+    setup: 'Crie uma senha para criptografar sua agenda. Cópias históricas do provedor podem conter dados anteriores até o fim da retenção.',
+    unlock: 'Digite a senha da agenda para autorizar este navegador.',
+    recover: 'Digite sua chave de recuperação e escolha uma nova senha. Os outros navegadores perderão a autorização online.',
+  }[mode];
+  setVaultField('password', true);
+  setVaultField('confirmation', mode !== 'unlock');
+  setVaultField('recovery', mode === 'recover');
+  setVaultField('saved', false);
+  $('vault-code-field').hidden = true;
+  vaultFields.password.minLength = mode === 'unlock' ? 0 : 12;
+  vaultFields.password.autocomplete = mode === 'unlock' ? 'current-password' : 'new-password';
+  $('vault-alternate').hidden = mode === 'setup';
+  $('vault-alternate').textContent = mode === 'recover' ? 'Usar a senha' : 'Esqueci a senha';
+  $('vault-submit').textContent = mode === 'setup' ? 'Gerar chave de recuperação' :
+    mode === 'recover' ? 'Definir nova senha' : 'Desbloquear';
+  if (!vaultDialog.open) vaultDialog.showModal();
+}
+
+function setVaultField(name, visible) {
+  vaultFields[name].disabled = !visible;
+  vaultFields[name].required = visible;
+  vaultFields[name].closest('label').hidden = !visible;
+}
+
+async function resumeMigration(info, key, proof) {
+  status('Protegendo os dados…');
+  await migrateLocal(info.owner, key);
+  if (info.ready) return;
+  for (;;) {
+    const batch = await api('legacy', { owner: info.owner, proof });
+    if (!batch.versions.length) break;
+    const versions = await Promise.all(batch.versions.map(version => encryptVersion(info.owner, key, version)));
+    await api('migrate', { owner: info.owner, proof, versions });
   }
+  await api('finish', { owner: info.owner, proof });
+}
+
+async function startAgenda(account, device) {
+  const next = await readAgenda(account, device.key);
+  access = device;
   owner = loadedOwner = account;
   state = next;
+  candidate = undefined;
+  vaultForm.reset();
+  $('vault-code').textContent = '';
+  vaultDialog.close();
   showProblem('');
   render();
 }
 
+vaultDialog.addEventListener('cancel', event => event.preventDefault());
+$('vault-alternate').onclick = () => showVault(vaultInfo, vaultMode === 'unlock' ? 'recover' : 'unlock');
+vaultForm.onsubmit = async event => {
+  event.preventDefault();
+  if (vaultBusy) return;
+  vaultBusy = true;
+  const submit = $('vault-submit');
+  submit.disabled = true;
+  $('vault-alternate').disabled = true;
+  $('vault-message').textContent = '';
+  const info = vaultInfo;
+  const account = info.owner;
+  const mode = vaultMode;
+  try {
+    const password = vaultFields.password.value;
+    if (mode !== 'unlock' && !candidate &&
+        (password.length < 12 || password !== vaultFields.confirmation.value)) {
+      $('vault-message').textContent = 'Use pelo menos 12 caracteres e confirme a mesma senha.';
+      return;
+    }
+    if (mode === 'setup' && !candidate) {
+      const generated = await createVault(account, password);
+      const unlocked = await unlockVault(account, password, generated.passwordBox);
+      candidate = { generated, unlocked };
+      $('vault-code').textContent = generated.recovery;
+      $('vault-code-field').hidden = false;
+      vaultFields.password.value = vaultFields.confirmation.value = '';
+      setVaultField('password', false);
+      setVaultField('confirmation', false);
+      setVaultField('saved', true);
+      submit.textContent = 'Ativar criptografia';
+      return;
+    }
+    let unlocked;
+    let epoch = info.epoch;
+    if (mode === 'setup') {
+      const { generated } = candidate;
+      unlocked = candidate.unlocked;
+      const { passwordBox, recoveryBox, proofHash } = generated;
+      try {
+        await api('setup', { owner: account, passwordBox, recoveryBox, proofHash });
+      } catch (error) {
+        if (error.message !== 'changed') throw error;
+      }
+      const updated = await api('status');
+      if (updated.owner !== account || updated.config?.password.data !== passwordBox.data) {
+        showVault(updated);
+        return;
+      }
+      epoch = updated.epoch;
+    } else {
+      const recovery = mode === 'recover';
+      try {
+        unlocked = await unlockVault(account, recovery ? vaultFields.recovery.value : password,
+          recovery ? info.config.recovery : info.config.password, recovery, recovery ? password : undefined);
+      } catch {
+        $('vault-message').textContent = recovery ? 'Chave de recuperação incorreta.' : 'Senha incorreta.';
+        return;
+      }
+    }
+    const session = await api(mode === 'recover' ? 'recover' : 'enroll', {
+      owner: account, epoch, proof: unlocked.proof, passwordBox: unlocked.passwordBox,
+    });
+    const active = await api('status');
+    if (active.owner !== account || active.epoch !== session.epoch || !active.expires) {
+      throw new Error('cookie');
+    }
+    await resumeMigration(active, unlocked.key, unlocked.proof);
+    const device = { key: unlocked.key, ...session };
+    await setDevice(account, device);
+    await rememberOwner(account);
+    await startAgenda(account, device);
+    channel?.postMessage({ account, epoch: session.epoch });
+  } catch (error) {
+    if (error.message === 'changed' || error.message === 'account') {
+      const updated = await api('status').catch(() => null);
+      if (updated) showVault(updated);
+    }
+    $('vault-message').textContent = error.message === 'cookie'
+      ? 'O navegador bloqueou o cookie. Abra a agenda diretamente em uma aba e tente novamente.'
+      : 'Não foi possível concluir. Verifique a conexão e tente novamente.';
+  } finally {
+    vaultBusy = false;
+    submit.disabled = false;
+    $('vault-alternate').disabled = false;
+    if (owner) void synchronize();
+  }
+};
+
 async function synchronize() {
-  if (syncing) return;
+  if (syncing || vaultBusy) return;
   syncing = true;
   try {
     if (!navigator.onLine) throw new Error('network');
-    if (!owner) await switchAccount((await api('GET')).owner);
+    if (!owner) {
+      const info = await api('status');
+      const stored = await getDevice(info.owner);
+      if (stored?.forget) {
+        await api('forget', { owner: info.owner });
+        await setDevice(info.owner, null);
+        info.expires = null;
+      }
+      if (!info.ready || !info.expires || stored?.epoch !== info.epoch || !stored?.key) {
+        if (!vaultDialog.open || vaultInfo.owner !== info.owner || vaultInfo.epoch !== info.epoch) showVault(info);
+        return;
+      }
+      const device = { ...stored, expires: info.expires };
+      await setDevice(info.owner, device);
+      await rememberOwner(info.owner);
+      await startAgenda(info.owner, device);
+    }
     const account = owner;
+    const active = access;
     let more;
     do {
-      const current = await read(account);
-      const sent = current.pending.slice(0, 10);
-      const page = await api('POST', {
+      const current = await readSealed(account);
+      const sent = current.pending.slice(0, 8);
+      const page = await api('exchange', {
         owner: account, cursor: current.cursor, versions: sent.map(id => current.versions[id]),
       });
+      if (owner !== account || access !== active) return;
+      if (page.epoch !== active.epoch) throw new Error('locked');
+      const incoming = await Promise.all(page.versions.map(version => decryptVersion(account, active.key, version)));
+      if (owner !== account || access !== active) return;
       const acknowledged = new Set(sent);
-      const merged = await change(account, data => {
-        for (const version of page.versions) data.versions[version.id] = version;
+      const merged = await changeAgenda(account, active.key, data => {
+        for (const version of incoming) data.versions[version.id] = version;
         data.pending = data.pending.filter(id => !acknowledged.has(id));
         data.cursor = Math.max(data.cursor, page.cursor);
         return data;
-      });
+      }, page.versions);
+      if (owner !== account || access !== active) return;
+      if (active.expires !== page.expires) {
+        active.expires = page.expires;
+        const remembered = await getDevice(account);
+        if (remembered?.epoch === active.epoch && owner === account) await setDevice(account, active);
+      }
       state = merged;
-      if (sent.length || page.versions.length) {
+      if (sent.length || incoming.length) {
         channel?.postMessage(account);
         render();
       }
@@ -481,25 +676,54 @@ async function synchronize() {
     } while (more);
     status('Sincronizado');
   } catch (error) {
-    if (error.message === 'account') {
-      owner = undefined;
-      state = undefined;
-      editor.close();
-      decision.close();
-      backup.close();
-      render();
-      status('Verificando conta…');
+    if (error.message === 'account' || error.message === 'locked' || error.message === 'upgrade') {
+      const account = owner;
+      lockAgenda();
+      if (account) await setDevice(account, null);
       setTimeout(synchronize, 0);
     } else if (error.message === 'login') {
-      status(loadedOwner ? 'Entre para sincronizar' : 'Entre para acessar', true);
-    } else {
-      if (!owner && loadedOwner) await switchAccount(loadedOwner);
+      lockAgenda();
+      vaultDialog.close();
+      status('Entre para acessar', true);
+    } else if (error.message === 'network') {
+      if (!owner && loadedOwner && !vaultDialog.open) {
+        const stored = await getDevice(loadedOwner);
+        if (stored?.key && stored.expires > now()) await startAgenda(loadedOwner, stored);
+      }
+      if (owner && access.expires <= now()) lockAgenda();
       status(owner ? 'Salvo no aparelho · sem sincronização' : 'Conecte-se para abrir');
+    } else {
+      status('Falha ao sincronizar');
+      showProblem('Não foi possível ler ou sincronizar a agenda protegida.');
     }
   } finally {
     syncing = false;
   }
 }
+
+$('forget-device').onclick = () => {
+  const account = owner;
+  const active = access;
+  $('decision-title').textContent = 'Esquecer este dispositivo?';
+  $('decision-content').replaceChildren(element('p', 'Você precisará da senha para abrir a agenda neste navegador.'),
+    button('Esquecer dispositivo', async () => {
+      if (!account || owner !== account || access !== active) return;
+      vaultBusy = true;
+      lockAgenda();
+      try {
+        await setDevice(account, { forget: true });
+        channel?.postMessage({ account, forget: true });
+        await api('forget', { owner: account });
+        await setDevice(account, null);
+      } catch {
+        status('Agenda bloqueada');
+      } finally {
+        vaultBusy = false;
+        void synchronize();
+      }
+    }, 'primary'));
+  decision.showModal();
+};
 
 $('previous').onclick = () => moveDay(-1);
 $('next').onclick = () => moveDay(1);
@@ -517,12 +741,16 @@ $('note-search').onkeydown = event => {
 $('open-backup').onclick = () => {
   importForm.reset();
   $('backup-status').textContent = '';
+  $('csv-confirm').checked = false;
+  $('export-csv').disabled = true;
   backup.showModal();
 };
+$('csv-confirm').onchange = () => { $('export-csv').disabled = !$('csv-confirm').checked; };
 $('export-csv').onclick = async () => {
   const account = owner;
   try {
-    const data = await read(account);
+    if (!account || !$('csv-confirm').checked) return;
+    const data = await readAgenda(account, access.key);
     if (!data || account !== owner) return;
     const file = new Blob([exportCsv(data.versions)], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(file);
@@ -550,7 +778,7 @@ importForm.onsubmit = async event => {
     const versions = parseCsv(await file.text());
     if (owner !== account) return;
     let imported;
-    const merged = await change(account, data => {
+    const merged = await changeAgenda(account, access.key, data => {
       if (owner !== account) throw new Error('A conta mudou durante a importação.');
       imported = mergeCsv(data, versions);
       return data;
@@ -590,9 +818,14 @@ $('install').onclick = async () => {
 window.addEventListener('appinstalled', () => { $('install').hidden = true; });
 
 if (channel) channel.onmessage = async ({ data }) => {
+  if (data?.account === owner && (data.forget || data.epoch !== access?.epoch)) {
+    lockAgenda();
+    void synchronize();
+    return;
+  }
   if (data !== owner) return;
   const account = owner;
-  const updated = await read(account);
+  const updated = await readAgenda(account, access.key);
   if (owner !== account) return;
   state = updated;
   render();
@@ -606,6 +839,9 @@ setInterval(() => {
   if (document.visibilityState === 'visible') void synchronize();
 }, 15000);
 
+document.addEventListener('agenda-storage-blocked', () => {
+  status('Feche as outras abas da agenda e reabra esta página para concluir a atualização.');
+});
 render();
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {
@@ -613,7 +849,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 try {
-  loadedOwner = await read('last-owner');
+  loadedOwner = await getLastOwner();
   await synchronize();
 } catch {
   showProblem('O navegador não conseguiu abrir o armazenamento da agenda.');
